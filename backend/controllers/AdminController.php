@@ -222,7 +222,7 @@ class AdminController extends \yii\web\Controller
         }
 
         // Invalidate cache
-        Yii::$app->routeService->clearRoleRoutesCache($role);
+        Yii::$app->routeService->clearRoleRoutesCache($role->name);
 
         // Remove all children and assignments first? Yii's remove() does that automatically.
         if ($auth->remove($role)) {
