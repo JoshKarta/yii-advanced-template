@@ -177,21 +177,22 @@ class AdminController extends \yii\web\Controller
 
         $name = trim(Yii::$app->request->post('name'));
         $description = trim(Yii::$app->request->post('description'));
+        $instance = trim(Yii::$app->request->post('instance'));
 
         if (!$name) {
             return ['success' => false, 'message' => 'Role name cannot be empty.'];
         }
-
         if (!preg_match('/^[a-z_]+$/', $name)) {
             return ['success' => false, 'message' => 'Role name can only contain lowercase letters and underscores.'];
         }
-
         if ($auth->getRole($name)) {
             return ['success' => false, 'message' => 'Role "' . $name . '" already exists.'];
         }
 
         $role = $auth->createRole($name);
         $role->description = $description;
+        // Store instance in data
+        $role->data = json_encode(['instance' => strtoupper($instance)]);
 
         if ($auth->add($role)) {
             return [
@@ -199,12 +200,69 @@ class AdminController extends \yii\web\Controller
                 'message' => 'Role created successfully.',
                 'role' => [
                     'name' => $role->name,
-                    'description' => $role->description
+                    'description' => $role->description,
+                    'instance' => $instance,
                 ]
             ];
         }
-
         return ['success' => false, 'message' => 'Failed to create role.'];
+    }
+
+    /**
+     * AJAX: Update a role.
+     */
+    public function actionAjaxUpdateRole()
+    {
+        Yii::$app->response->format = Response::FORMAT_JSON;
+        $auth = Yii::$app->authManager;
+
+        $oldName = Yii::$app->request->post('oldName');
+        $newName = trim(Yii::$app->request->post('name'));
+        $description = trim(Yii::$app->request->post('description'));
+        $instance = trim(Yii::$app->request->post('instance'));
+
+        $role = $auth->getRole($oldName);
+        if (!$role) {
+            return ['success' => false, 'message' => 'Role not found.'];
+        }
+        if (!$newName) {
+            return ['success' => false, 'message' => 'Role name cannot be empty.'];
+        }
+        if (!preg_match('/^[a-z_]+$/', $newName)) {
+            return ['success' => false, 'message' => 'Role name can only contain lowercase letters and underscores.'];
+        }
+
+        // Prepare data (instance)
+        $data = json_decode($role->data, true) ?: [];
+        $data['instance'] = strtoupper($instance);
+        $newData = json_encode($data);
+
+        if ($oldName !== $newName) {
+            if ($auth->getRole($newName)) {
+                return ['success' => false, 'message' => 'Role "' . $newName . '" already exists.'];
+            }
+            // Create new role
+            $newRole = $auth->createRole($newName);
+            $newRole->description = $description;
+            $newRole->data = $newData;
+            $auth->add($newRole);
+
+            // Move children and assignments...
+            foreach ($auth->getChildren($oldName) as $child) {
+                $auth->addChild($newRole, $child);
+            }
+            foreach ($auth->getUserIdsByRole($oldName) as $userId) {
+                $auth->assign($newRole, $userId);
+            }
+            $auth->remove($role);
+            Yii::$app->routeService->clearRoleRoutesCache($newName);
+        } else {
+            $role->description = $description;
+            $role->data = $newData;
+            $auth->update($oldName, $role);
+        }
+
+        return ['success' => true, 'message' => 'Role updated.'];
     }
 
     /**
@@ -231,70 +289,6 @@ class AdminController extends \yii\web\Controller
         return ['success' => false, 'message' => 'Failed to delete role.'];
     }
 
-    /**
-     * AJAX: Update a role.
-     */
-    public function actionAjaxUpdateRole()
-    {
-        Yii::$app->response->format = Response::FORMAT_JSON;
-        $auth = Yii::$app->authManager;
-
-        $oldName = Yii::$app->request->post('oldName');
-        $newName = trim(Yii::$app->request->post('name'));
-        $description = trim(Yii::$app->request->post('description'));
-
-        $role = $auth->getRole($oldName);
-        if (!$role) {
-            return ['success' => false, 'message' => 'Role not found.'];
-        }
-
-        if (!$newName) {
-            return ['success' => false, 'message' => 'Role name cannot be empty.'];
-        }
-        if (!preg_match('/^[a-z_]+$/', $newName)) {
-            return ['success' => false, 'message' => 'Role name can only contain lowercase letters and underscores.'];
-        }
-
-        // If name changed, we need to create a new role and migrate assignments/children
-        if ($oldName !== $newName) {
-            // Check if new name already exists
-            if ($auth->getRole($newName)) {
-                return ['success' => false, 'message' => 'Role "' . $newName . '" already exists.'];
-            }
-            // Create new role
-            $newRole = $auth->createRole($newName);
-            $newRole->description = $description;
-            $auth->add($newRole);
-
-            // Move children (permissions) from old to new
-            $children = $auth->getChildren($oldName);
-            foreach ($children as $child) {
-                $auth->addChild($newRole, $child);
-            }
-
-            // Move assignments (users) from old to new
-            $assignments = $auth->getUserIdsByRole($oldName);
-            foreach ($assignments as $userId) {
-                $auth->assign($newRole, $userId);
-            }
-
-            // Remove old role
-            $auth->remove($role);
-
-            // Invalidate cache
-            Yii::$app->routeService->clearRoleRoutesCache($newName);
-
-            return ['success' => true, 'message' => 'Role updated.'];
-        } else {
-            // Just update description
-            $role->description = $description;
-            if ($auth->update($oldName, $role)) {
-                return ['success' => true, 'message' => 'Role updated.'];
-            }
-            return ['success' => false, 'message' => 'Failed to update role.'];
-        }
-    }
-
     public function actionRescanRoutes()
     {
         Yii::$app->routeService->clearCache();
@@ -308,4 +302,88 @@ class AdminController extends \yii\web\Controller
         return Yii::$app->routeService->getAllRoutes();
     }
 
+    /**
+     * AJAX: Get available and assigned parent roles for a role.
+     */
+    public function actionGetRoleParents($role)
+    {
+        Yii::$app->response->format = Response::FORMAT_JSON;
+        $auth = Yii::$app->authManager;
+
+        $roleObj = $auth->getRole($role);
+        if (!$roleObj) {
+            return ['success' => false, 'message' => 'Role not found.'];
+        }
+
+        // Get all roles except the current one
+        $allRoles = $auth->getRoles();
+        $allRoleNames = array_keys($allRoles);
+        $allRoleNames = array_diff($allRoleNames, [$role]);
+
+        // Get parent roles (roles that have this role as a child)
+        $parentNames = (new \yii\db\Query())
+            ->select(['parent'])
+            ->from('auth_item_child')
+            ->where(['child' => $role])
+            ->column();
+
+        // Available = all roles minus already assigned parents
+        $availableParents = array_diff($allRoleNames, $parentNames);
+
+        return [
+            'success' => true,
+            'allRoles' => array_values($allRoleNames),
+            'availableParents' => array_values($availableParents),
+            'assignedParents' => array_values($parentNames),
+        ];
+    }
+
+    /**
+     * AJAX: Save assigned parent roles for a role.
+     */
+    public function actionSaveRoleParents()
+    {
+        Yii::$app->response->format = Response::FORMAT_JSON;
+        $auth = Yii::$app->authManager;
+
+        $roleName = Yii::$app->request->post('role');
+        $parents = Yii::$app->request->post('parents', []);
+
+        $role = $auth->getRole($roleName);
+        if (!$role) {
+            return ['success' => false, 'message' => 'Role not found.'];
+        }
+
+        // Get current parent roles from database (roles that have this role as child)
+        $currentParentNames = (new \yii\db\Query())
+            ->select(['parent'])
+            ->from('auth_item_child')
+            ->where(['child' => $roleName])
+            ->column();
+
+        // Determine which to add and which to remove
+        $toAdd = array_diff($parents, $currentParentNames);
+        $toRemove = array_diff($currentParentNames, $parents);
+
+        // Apply changes (parent -> child)
+        foreach ($toAdd as $parentName) {
+            $parentRole = $auth->getRole($parentName);
+            if ($parentRole) {
+                $auth->addChild($parentRole, $role);
+            }
+        }
+        foreach ($toRemove as $parentName) {
+            $parentRole = $auth->getRole($parentName);
+            if ($parentRole) {
+                $auth->removeChild($parentRole, $role);
+            }
+        }
+
+        // Invalidate cache (if the method exists)
+        if (method_exists(Yii::$app->routeService, 'clearRoleRoutesCache')) {
+            Yii::$app->routeService->clearRoleRoutesCache($roleName);
+        }
+
+        return ['success' => true, 'message' => 'Parent roles updated successfully.'];
+    }
 }
