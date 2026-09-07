@@ -16,6 +16,7 @@ $this->title = 'Sort Menu Items';
 $this->params['breadcrumbs'][] = ['label' => 'Menu Items', 'url' => ['index']];
 $this->params['breadcrumbs'][] = $this->title;
 
+// Build tree from the passed items (already filtered by location)
 function buildTreeForSort($items, $parentId = null)
 {
     $result = [];
@@ -25,6 +26,7 @@ function buildTreeForSort($items, $parentId = null)
                 'id' => $item->id,
                 'label' => $item->label,
                 'icon' => $item->icon,
+                'location' => $item->location,
                 'children' => buildTreeForSort($items, $item->id),
             ];
             $result[] = $node;
@@ -33,19 +35,26 @@ function buildTreeForSort($items, $parentId = null)
     return $result;
 }
 
-$allItems = MenuItem::find()
-    ->orderBy(['sort_order' => SORT_ASC, 'id' => SORT_ASC])
-    ->all();
-
-$tree = buildTreeForSort($allItems);
+$tree = buildTreeForSort($items);
 $updateOrderUrl = Url::to(['update-order']);
 
 function renderSortItem($node, $depth = 0)
 {
     $icon = !empty($node['icon']) ? '<i data-lucide="' . $node['icon'] . '" style="width:18px;height:18px;" class="me-2"></i>' : '';
+
+    // Location badge
+    $locationBadge = '';
+    if ($node['location'] === 'backend') {
+        $locationBadge = '<span class="badge bg-dark ms-2">Backend</span>';
+    } elseif ($node['location'] === 'frontend') {
+        $locationBadge = '<span class="badge bg-light text-dark ms-2">Frontend</span>';
+    } elseif ($node['location'] === 'both') {
+        $locationBadge = '<span class="badge bg-primary ms-2">Both</span>';
+    }
+
     $html = '<div class="sort-item" data-id="' . $node['id'] . '" style="padding-left: ' . (20 + $depth * 20) . 'px;">';
     $html .= '<span class="drag-handle"><i class="fas fa-grip-vertical text-muted me-2"></i></span>';
-    $html .= $icon . Html::encode($node['label']);
+    $html .= $icon . Html::encode($node['label']) . ' ' . $locationBadge;
 
     if (!empty($node['children'])) {
         $html .= '<div class="children-container" data-parent="' . $node['id'] . '">';
@@ -61,32 +70,57 @@ function renderSortItem($node, $depth = 0)
 ?>
 
 <div class="menu-item-sort">
-    <div class="card">
+    <div class="card rounded-4">
         <div class="card-header">
-            <h3 class="card-title">Drag and drop items to reorder (nested supported)</h3>
-            <div class="card-tools">
-                <button type="button" class="btn btn-tool" data-card-widget="collapse">
-                    <i class="fas fa-minus"></i>
-                </button>
+            <div class="d-flex align-items-center justify-content-between">
+                <div class="d-flex align-items-center">
+                    <a href="<?= Url::to(['index']) ?>" class="btn btn-outline-secondary rounded-3">
+                        <i class="fas fa-angle-left me-1"></i> Back to list
+                    </a>
+                    <h3 class="card-title ms-2">Drag and drop items to reorder (nested supported)</h3>
+                </div>
+                <div class="card-tools">
+                    <button type="button" class="btn btn-tool" data-card-widget="collapse">
+                        <i class="fas fa-minus"></i>
+                    </button>
+                </div>
             </div>
         </div>
         <div class="card-body">
+            <!-- Location filter -->
+            <div class="row mb-3">
+                <div class="col-md-4">
+                    <?= Html::beginForm(['sort'], 'get', ['class' => 'row g-2 align-items-center']) ?>
+                    <div class="col-auto">
+                        <label for="location-filter" class="col-form-label">Filter by Location:</label>
+                    </div>
+                    <div class="col-auto">
+                        <?= Html::dropDownList('location', $selectedLocation, [
+                            '' => 'All Locations',
+                            'backend' => 'Backend',
+                            'frontend' => 'Frontend',
+                            'both' => 'Both',
+                        ], [
+                            'id' => 'location-filter',
+                            'class' => 'form-select',
+                            'onchange' => 'this.form.submit()',
+                        ]) ?>
+                    </div>
+                    <?= Html::endForm() ?>
+                </div>
+            </div>
+
             <p class="text-muted">Drag items to change order or nest them under other items. Drop an item onto another
                 to make it a child.</p>
             <div id="sortable-root" class="list-group">
                 <?php if (empty($tree)): ?>
-                    <div class="alert alert-info">No menu items found.</div>
+                    <div class="alert alert-info">No menu items found for the selected location.</div>
                 <?php else: ?>
                     <?php foreach ($tree as $rootNode): ?>
                         <?= renderSortItem($rootNode, 0) ?>
                     <?php endforeach; ?>
                 <?php endif; ?>
             </div>
-        </div>
-        <div class="card-footer">
-            <a href="<?= Url::to(['index']) ?>" class="btn btn-outline-secondary rounded-3">
-                <i class="fas fa-angle-left me-1"></i> Back to list
-            </a>
         </div>
     </div>
 </div>
@@ -102,6 +136,9 @@ $css = <<<CSS
         transition: background 0.2s;
         padding: 6px 10px;
         background: #fff;
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
     }
     .sort-item:hover {
         background: #f8f9fa;
@@ -111,12 +148,14 @@ $css = <<<CSS
     }
     .drag-handle {
         cursor: grab;
+        margin-right: 8px;
     }
     .children-container {
         margin-left: 20px;
         border-left: 2px dashed #dee2e6;
         padding-left: 10px;
         margin-top: 4px;
+        width: 100%;
     }
     .children-container .sort-item {
         margin-left: 0;
@@ -187,6 +226,7 @@ $js = <<<JS
         update: function(event, ui) {
             if (this === ui.item.parent()[0]) {
                 const structure = getMenuStructure();
+                const location = $('#location-filter').val();
                 $('.card-body').addClass('loading-overlay');
 
                 $.ajax({
@@ -194,6 +234,7 @@ $js = <<<JS
                     type: 'POST',
                     data: {
                         items: structure,
+                        location: location,
                         _csrf: yii.getCsrfToken()
                     },
                     dataType: 'json',

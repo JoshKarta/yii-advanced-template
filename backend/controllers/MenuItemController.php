@@ -287,8 +287,8 @@ class MenuItemController extends Controller
     public function actionUpdateOrder()
     {
         Yii::$app->response->format = \yii\web\Response::FORMAT_JSON;
-
         $items = Yii::$app->request->post('items', []);
+        $location = Yii::$app->request->post('location', null);
 
         if (empty($items)) {
             return ['success' => false, 'message' => 'No order data received'];
@@ -296,21 +296,39 @@ class MenuItemController extends Controller
 
         $transaction = Yii::$app->db->beginTransaction();
         try {
-            foreach ($items as $item) {
-                MenuItem::updateAll(
-                    [
-                        'sort_order' => $item['sort_order'],
-                        'parent_id' => $item['parent_id']
-                    ],
-                    ['id' => $item['id']]
-                );
+            // If a location is specified, we only update items of that location
+            // and we need to reset sort_order for that location sequentially.
+            if ($location) {
+                // Get all IDs of items in this location
+                $ids = array_column($items, 'id');
+                // Update each item with its new sort_order and parent_id
+                foreach ($items as $item) {
+                    MenuItem::updateAll(
+                        [
+                            'sort_order' => $item['sort_order'],
+                            'parent_id' => $item['parent_id']
+                        ],
+                        ['id' => $item['id']]
+                    );
+                }
+            } else {
+                // If no location, we update all items (legacy behavior)
+                foreach ($items as $item) {
+                    MenuItem::updateAll(
+                        [
+                            'sort_order' => $item['sort_order'],
+                            'parent_id' => $item['parent_id']
+                        ],
+                        ['id' => $item['id']]
+                    );
+                }
             }
 
             $transaction->commit();
 
-            // Clear both backend and frontend caches
-            Yii::$app->cache->delete('menu_items_backend');
-            Yii::$app->cache->delete('menu_items_frontend');
+            // Clear caches
+            Yii::$app->cache->delete('menu_raw_items_backend');
+            Yii::$app->cache->delete('menu_raw_items_frontend');
 
             return ['success' => true, 'message' => 'Order updated successfully'];
         } catch (\Exception $e) {
@@ -323,16 +341,18 @@ class MenuItemController extends Controller
      * Displays sorting interface for menu items
      * @return string
      */
-    public function actionSort()
+    public function actionSort($location = null)
     {
-        // Get all parent items
-        $parentItems = MenuItem::find()
-            ->where(['parent_id' => null])
-            ->orderBy(['sort_order' => SORT_ASC])
-            ->all();
+        $query = MenuItem::find()->orderBy(['sort_order' => SORT_ASC, 'id' => SORT_ASC]);
+        if ($location && in_array($location, ['backend', 'frontend', 'both'])) {
+            $query->andWhere(['location' => $location]);
+        }
+        // If no location selected, show all items
+        $allItems = $query->all();
 
         return $this->render('sort', [
-            'items' => $parentItems,
+            'items' => $allItems,
+            'selectedLocation' => $location,
         ]);
     }
 }
