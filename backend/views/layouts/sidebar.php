@@ -8,24 +8,28 @@ use yii\helpers\ArrayHelper;
 $appId = Yii::$app->id;
 $currentLocation = ($appId === 'app-backend') ? 'backend' : 'frontend';
 
-// Cache key includes location to separate menus
-$cacheKey = 'menu_items_' . $currentLocation;
+// Cache key for raw menu items (without role filtering)
+$cacheKey = 'menu_raw_items_' . $currentLocation;
+
+// Check if user is logged in
+$isGuest = Yii::$app->user->isGuest;
+$isAdmin = !$isGuest && Yii::$app->user->can('admin');
 
 /**
- * Recursively build the nested menu tree (without active flags).
+ * Recursively build the nested menu tree with role filtering.
  */
-function buildMenuTree($items, $parentId = null, $currentLocation = null)
+function buildMenuTree($items, $parentId = null, $currentLocation = null, $isAdmin = false)
 {
     $result = [];
     foreach ($items as $item) {
         if ($item->parent_id == $parentId) {
-            // Skip if not visible (or if user lacks permission)
+            // Skip invisible items
             if (!$item->visible) {
                 continue;
             }
 
-            // Optional: role‑based visibility (if you enable `visible_to_roles`)
-            if (!empty($item->visible_to_roles)) {
+            // Role‑based visibility (skip if user lacks required roles and is not admin)
+            if (!$isAdmin && !empty($item->visible_to_roles)) {
                 $allowedRoles = explode(',', $item->visible_to_roles);
                 $userRoles = array_keys(Yii::$app->authManager->getRolesByUser(Yii::$app->user->id));
                 if (!array_intersect($allowedRoles, $userRoles)) {
@@ -50,7 +54,6 @@ function buildMenuTree($items, $parentId = null, $currentLocation = null)
                 if ($item->url == '/') {
                     $menuNode['url'] = Url::home();
                 } elseif ($item->url) {
-                    // For backend, build the URL with index.php?r=
                     if ($currentLocation == 'backend') {
                         $menuNode['url'] = Yii::$app->request->baseUrl . '/index.php?r=' . ltrim($item->url, '/');
                     } else {
@@ -60,19 +63,18 @@ function buildMenuTree($items, $parentId = null, $currentLocation = null)
                     $menuNode['url'] = '#';
                 }
 
-                // Add target if set
                 if ($item->target) {
                     $menuNode['linkOptions'] = ['target' => $item->target];
                 }
             }
 
             // Recursively fetch children
-            $children = buildMenuTree($items, $item->id, $currentLocation);
+            $children = buildMenuTree($items, $item->id, $currentLocation, $isAdmin);
             if (!empty($children)) {
                 $menuNode['items'] = $children;
             }
 
-            // Developer‑only items: only show if user has the 'admin' permission
+            // Developer‑only items: only show if user has admin permission
             if ($item->only_developers && !Yii::$app->user->can('admin')) {
                 continue;
             }
@@ -83,37 +85,32 @@ function buildMenuTree($items, $parentId = null, $currentLocation = null)
     return $result;
 }
 
-// Try to fetch from cache
-$menuItems = Yii::$app->cache->get($cacheKey);
+// Try to fetch raw menu items from cache
+$rawItems = Yii::$app->cache->get($cacheKey);
 
-if ($menuItems === false) {
-    // Fetch all active menu items for the current location (backend/frontend)
-    $records = MenuItem::find()
+if ($rawItems === false) {
+    $rawItems = MenuItem::find()
         ->where(['in', 'location', [$currentLocation, 'both']])
         ->andWhere(['visible' => 1])
         ->orderBy(['sort_order' => SORT_ASC, 'id' => SORT_ASC])
         ->all();
-
-    $menuItems = buildMenuTree($records, null, $currentLocation);
-    // Cache for 1 hour (or you can use a database dependency for automatic invalidation)
-    Yii::$app->cache->set($cacheKey, $menuItems, 3600);
+    // Cache for 1 hour (or longer)
+    Yii::$app->cache->set($cacheKey, $rawItems, 3600);
 }
 
-// --- MANUALLY SET ACTIVE STATE AFTER CACHE ---
-$currentRoute = Yii::$app->request->get('r', 'site/index'); // e.g. 'menu-item/index'
+// Build the menu tree with role filtering for the current user
+$menuItems = buildMenuTree($rawItems, null, $currentLocation, $isAdmin);
 
-/**
- * Recursively set the 'active' flag for the item whose URL matches the current route.
- */
+// --- MANUALLY SET ACTIVE STATE ---
+$currentRoute = Yii::$app->request->get('r', 'site/index');
+
 function setActiveRecursive(&$items, $currentRoute)
 {
     foreach ($items as &$item) {
         if (isset($item['url']) && is_string($item['url'])) {
-            // Extract the 'r' parameter from the URL (e.g. 'menu-item')
             parse_str(parse_url($item['url'], PHP_URL_QUERY) ?: '', $params);
             $itemRoute = $params['r'] ?? null;
 
-            // Also handle home URL (Url::home()) – compare directly with current URL
             if ($item['url'] == Url::home()) {
                 $homeRoute = Yii::$app->request->get('r', 'site/index');
                 if ($homeRoute == 'site/index' && Yii::$app->request->url == Url::home()) {
@@ -123,8 +120,6 @@ function setActiveRecursive(&$items, $currentRoute)
                 $item['active'] = true;
             }
         }
-
-        // Recurse into children
         if (isset($item['items'])) {
             setActiveRecursive($item['items'], $currentRoute);
         }
@@ -144,26 +139,24 @@ setActiveRecursive($menuItems, $currentRoute);
 
     <!-- Sidebar -->
     <div class="sidebar">
-        <!-- Sidebar user panel (optional) -->
-        <div class="user-panel mt-3 pb-3 mb-3 d-flex">
+        <!-- Sidebar user panel -->
+        <!-- <div class="user-panel mt-3 pb-3 mb-3 d-flex">
             <div class="image">
                 <img src="<?= $assetDir ?>/img/user2-160x160.jpg" class="img-circle elevation-2" alt="User Image">
             </div>
             <div class="info">
-                <a href="#" class="d-block">Alexander Pierce</a>
+                <a href="#" class="d-block"><?= !$isGuest ? Yii::$app->user->identity->username : 'Guest' ?></a>
             </div>
-        </div>
+        </div> -->
 
         <!-- Sidebar Menu -->
-        <nav class="mt-2">
+        <nav class="mt-3">
             <?php
             echo \hail812\adminlte\widgets\Menu::widget([
                 'items' => $menuItems,
-                'activateItems' => false, // Disable automatic detection – we use manual flags
+                'activateItems' => false, // Manual activation
             ]);
             ?>
         </nav>
-        <!-- /.sidebar-menu -->
     </div>
-    <!-- /.sidebar -->
 </aside>

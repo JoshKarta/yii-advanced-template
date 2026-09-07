@@ -140,4 +140,13 @@ class MenuItem extends \yii\db\ActiveRecord
         Yii::$app->cache->delete('menu_items_backend');
         Yii::$app->cache->delete('menu_items_frontend');
     }
+
+    public function beforeValidate()
+    {
+        // Convert array (from multi-select) to comma-separated string
+        if (is_array($this->visible_to_roles)) {
+            $this->visible_to_roles = implode(',', $this->visible_to_roles);
+        }
+        return parent::beforeValidate();
+    }
 }

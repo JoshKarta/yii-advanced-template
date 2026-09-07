@@ -91,14 +91,18 @@ $parentItems = \common\models\MenuItem::find()
         </div>
     </div>
 
-    <?php /* echo $form->field($model, 'visible_to_roles')->widget(Select2::class, [
-'data' => ArrayHelper::map(Role::find()->all(), 'id', 'name'), // Replace `name` with your display column
-'options' => ['multiple' => true],
-'pluginOptions' => [
-'allowClear' => true,
-'placeholder' => 'Select roles...',
-],
-]); */ ?>
+    <?= $form->field($model, 'visible_to_roles')->widget(Select2::class, [
+        'data' => ArrayHelper::map(Yii::$app->authManager->getRoles(), 'name', 'name'),
+        'options' => [
+            'multiple' => true,
+            'placeholder' => 'Select roles...',
+            'value' => $model->visible_to_roles ? explode(',', $model->visible_to_roles) : [],
+        ],
+        'pluginOptions' => [
+            'allowClear' => true,
+            'dropdownParent' => '#ajaxCrudModal',
+        ],
+    ]) ?>
 
     <?php ActiveForm::end(); ?>
 
