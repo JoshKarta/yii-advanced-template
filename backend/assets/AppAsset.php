@@ -32,7 +32,8 @@ class AppAsset extends AssetBundle
     public $js = [
         'https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.all.min.js',
         "https://unpkg.com/lucide@1.0.0",
-        "https://unpkg.com/lucide@1.0.0/dist/umd/lucide.js"
+        "https://unpkg.com/lucide@1.0.0/dist/umd/lucide.js",
+        "js/main.js"
     ];
 
     public $depends = [

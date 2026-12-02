@@ -1,4 +1,5 @@
 <?php
+use common\widgets\RecordSearchWidget;
 use yii\helpers\Url;
 use yii\helpers\Html;
 use yii\bootstrap5\Modal;
@@ -54,7 +55,12 @@ CrudAsset::register($this);
             'panel' => [
                 'type' => 'default',
                 'heading' => '<i class="fa fa-list"></i> <b>' . $this->title . '</b>',
-                'before' => '<em>* ' . Yii::t('yii2-ajaxcrud', 'Resize Column') . '</em>',
+                'before' => RecordSearchWidget::widget([
+                    'id' => 'menu-item-search',
+                    'placeholder' => 'Search...',
+                    'width' => 'w-50',
+                    'paramName' => 'globalSearch'  // This will be converted to FunctionalitySearch[globalSearch]
+                ]),
                 'after' => BulkButtonWidget::widget([
                     'buttons' => Html::a(
                         '<i class="fa fa-trash"></i>&nbsp; ' . Yii::t('yii2-ajaxcrud', 'Delete All'),

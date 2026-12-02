@@ -12,6 +12,8 @@ use common\models\MenuItem;
  */
 class MenuItemSearch extends MenuItem
 {
+    public $globalSearch;
+
     /**
      * @inheritdoc
      */
@@ -19,7 +21,8 @@ class MenuItemSearch extends MenuItem
     {
         return [
             [['id', 'parent_id', 'sort_order'], 'integer'],
-            [['label', 'url', 'icon', 'icon_type', 'location', 'target', 'heading', 'visible', 'only_developers', 'created_at', 'updated_at', 'visible_to_roles'], 'safe'],
+            [['label', 'url', 'icon', 'icon_type', 'location', 'target', 'visible', 'created_at', 'updated_at'], 'safe'],
+            [['globalSearch'], 'safe'],
         ];
     }
 
@@ -55,6 +58,21 @@ class MenuItemSearch extends MenuItem
             return $dataProvider;
         }
 
+        // Add global search condition
+        if (!empty($this->globalSearch)) {
+            $query->andWhere([
+                'or',
+                ['like', 'label', $this->globalSearch],
+                ['like', 'url', $this->globalSearch],
+                ['like', 'icon', $this->globalSearch],
+                ['like', 'icon_type', $this->globalSearch],
+                ['like', 'location', $this->globalSearch],
+                ['like', 'target', $this->globalSearch],
+                ['like', 'visible', $this->globalSearch],
+                // Add other fields you want to search
+            ]);
+        }
+
         $query->andFilterWhere([
             'id' => $this->id,
             'parent_id' => $this->parent_id,
@@ -69,10 +87,7 @@ class MenuItemSearch extends MenuItem
             ->andFilterWhere(['like', 'icon_type', $this->icon_type])
             ->andFilterWhere(['like', 'location', $this->location])
             ->andFilterWhere(['like', 'target', $this->target])
-            ->andFilterWhere(['like', 'heading', $this->heading])
-            ->andFilterWhere(['like', 'visible', $this->visible])
-            ->andFilterWhere(['like', 'only_developers', $this->only_developers])
-            ->andFilterWhere(['like', 'visible_to_roles', $this->visible_to_roles]);
+            ->andFilterWhere(['like', 'visible', $this->visible]);
 
         return $dataProvider;
     }
