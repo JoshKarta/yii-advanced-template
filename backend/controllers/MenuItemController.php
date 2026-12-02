@@ -327,8 +327,7 @@ class MenuItemController extends Controller
             $transaction->commit();
 
             // Clear caches
-            Yii::$app->cache->delete('menu_raw_items_backend');
-            Yii::$app->cache->delete('menu_raw_items_frontend');
+            MenuItem::invalidateMenuCache();
 
             return ['success' => true, 'message' => 'Order updated successfully'];
         } catch (\Exception $e) {

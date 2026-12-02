@@ -6,51 +6,32 @@ declare(strict_types=1);
 
 use yii\bootstrap5\Nav;
 use yii\bootstrap5\NavBar;
+use common\services\MenuService;
 use yii\helpers\Html;
 
-$items = [
-    [
-        'label' => 'Home',
-        'url' => ['/site/index'],
+/** @var MenuService $menuService */
+$menuService = Yii::$app->get('menuService');
+$items = $menuService->getItems('frontend');
+$items[] = [
+    'label' => 'Login',
+    'url' => ['/site/login'],
+    'visible' => Yii::$app->user->isGuest,
+];
+$items[] = [
+    'label' => 'Logout (' . Html::encode(Yii::$app->user->identity?->username) . ')',
+    'url' => ['/site/logout'],
+    'linkOptions' => [
+        'data-method' => 'post',
+        'class' => 'logout',
     ],
-    [
-        'label' => 'About',
-        'url' => ['/site/about'],
-    ],
-    [
-        'label' => 'Contact',
-        'url' => ['/site/contact'],
-    ],
-    [
-        'label' => 'Backoffice',
-        'url' => ['/backoffice'],
-    ],
-    [
-        'label' => 'Signup',
-        'url' => ['/site/signup'],
-        'visible' => Yii::$app->user->isGuest,
-    ],
-    [
-        'label' => 'Login',
-        'url' => ['/site/login'],
-        'visible' => Yii::$app->user->isGuest,
-    ],
-    [
-        'label' => 'Logout (' . Html::encode(Yii::$app->user->identity?->username) . ')',
-        'url' => ['/site/logout'],
-        'linkOptions' => [
-            'data-method' => 'post',
-            'class' => 'logout',
-        ],
-        'visible' => !Yii::$app->user->isGuest,
-    ],
+    'visible' => !Yii::$app->user->isGuest,
 ];
 
 ?>
 <header id="header">
     <?php NavBar::begin(
         [
-            'brandLabel' => Yii::$app->name,
+            'brandLabel' => 'Devcie',
             'brandUrl' => Yii::$app->homeUrl,
             'options' => ['class' => 'navbar-expand-md navbar-dark bg-dark fixed-top']
         ],

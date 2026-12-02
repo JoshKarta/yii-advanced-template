@@ -3,6 +3,7 @@
 namespace common\models;
 
 use Yii;
+use yii\caching\DbCache;
 
 /**
  * This is the model class for table "menu_item".
@@ -130,23 +131,20 @@ class MenuItem extends \yii\db\ActiveRecord
     public function afterSave($insert, $changedAttributes)
     {
         parent::afterSave($insert, $changedAttributes);
-        Yii::$app->cache->delete('menu_items_backend');
-        Yii::$app->cache->delete('menu_items_frontend');
+        self::invalidateMenuCache();
     }
 
     public function afterDelete()
     {
         parent::afterDelete();
-        Yii::$app->cache->delete('menu_items_backend');
-        Yii::$app->cache->delete('menu_items_frontend');
+        self::invalidateMenuCache();
     }
 
-    public function beforeValidate()
+    public static function invalidateMenuCache(): void
     {
-        // Convert array (from multi-select) to comma-separated string
-        if (is_array($this->visible_to_roles)) {
-            $this->visible_to_roles = implode(',', $this->visible_to_roles);
-        }
-        return parent::beforeValidate();
+        /** @var DbCache $menuCache */
+        $menuCache = Yii::$app->get('menuCache');
+        $menuCache->delete('menu_items_backend');
+        $menuCache->delete('menu_items_frontend');
     }
 }

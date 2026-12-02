@@ -22,10 +22,10 @@ return [
         'class' => '\kartik\grid\DataColumn',
         'attribute' => 'url',
     ],
-    [
-        'class' => '\kartik\grid\DataColumn',
-        'attribute' => 'icon',
-    ],
+    // [
+    //     'class' => '\kartik\grid\DataColumn',
+    //     'attribute' => 'icon',
+    // ],
     // [
     //     'class' => '\kartik\grid\DataColumn',
     //     'attribute' => 'icon_type',
@@ -38,14 +38,18 @@ return [
             return $model->visible ? '<span class="badge bg-success">True</span>' : '<span class="badge bg-danger">False</span>';
         },
     ],
+    // [
+    //     'class' => '\kartik\grid\DataColumn',
+    //     'attribute' => 'parent_id',
+    // ],
     [
         'class' => '\kartik\grid\DataColumn',
-        'attribute' => 'parent_id',
+        'attribute' => 'location',
+        'format' => 'RAW',
+        'value' => function ($model) {
+            return $model->location === "frontend" ? '<span class="badge bg-light">Frontend</span>' : '<span class="badge bg-dark">Backend</span>';
+        },
     ],
-    // [
-    // 'class'=>'\kartik\grid\DataColumn',
-    // 'attribute'=>'location',
-    // ],
     // [
     // 'class'=>'\kartik\grid\DataColumn',
     // 'attribute'=>'sort_order',
